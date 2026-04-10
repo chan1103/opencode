@@ -1018,6 +1018,54 @@ describe("session.message-v2.fromError", () => {
     expect((result as MessageV2.APIError).data.message).toInclude("decompression")
   })
 
+  test("preserves reasoning providerMetadata when model differs (thinking signatures)", async () => {
+    const userID = "m-user"
+    const assistantID = "m-assistant"
+    const reasoningMeta = { anthropic: { signature: "sig_test_abc123" } }
+
+    const input: MessageV2.WithParts[] = [
+      {
+        info: userInfo(userID),
+        parts: [
+          {
+            ...basePart(userID, "p1"),
+            type: "text",
+            text: "hello",
+          },
+        ] as MessageV2.Part[],
+      },
+      {
+        info: assistantInfo(assistantID, userID, undefined, {
+          providerID: "anthropic",
+          modelID: "claude-opus-4-6",
+        }),
+        parts: [
+          {
+            ...basePart(assistantID, "p2"),
+            type: "reasoning",
+            text: "thinking about the answer",
+            time: { start: 0 },
+            metadata: reasoningMeta,
+          },
+          {
+            ...basePart(assistantID, "p3"),
+            type: "text",
+            text: "the answer",
+          },
+        ] as MessageV2.Part[],
+      },
+    ]
+
+    const result = await MessageV2.toModelMessages(input, model)
+
+    expect(result).toHaveLength(2)
+    const assistantMsg = result[1]
+    expect(assistantMsg.role).toBe("assistant")
+    const reasoningPart = (assistantMsg.content as any[]).find((p: any) => p.type === "reasoning")
+    expect(reasoningPart).toBeDefined()
+    expect(reasoningPart.providerOptions).toEqual(reasoningMeta)
+  })
+
   test("classifies ZlibError as AbortedError when abort context is provided", () => {
     const zlibError = new Error(
       'ZlibError fetching "https://opencode.cloudflare.dev/anthropic/messages". For more information, pass `verbose: true` in the second argument to fetch()',
